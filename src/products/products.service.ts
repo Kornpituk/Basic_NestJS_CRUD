@@ -4,16 +4,33 @@ import { UpdateProductDto } from './dto/update-product.dto';
 import { Product } from './entities/product.entity';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import {
+  ClientProxy,
+  ClientProxyFactory,
+  Transport,
+} from '@nestjs/microservices';
 
 @Injectable()
 export class ProductsService {
+  private client: ClientProxy;
   constructor(
     @InjectRepository(Product)
     private readonly productRepository: Repository<Product>,
-  ) {}
+  ) {
+    this.client = ClientProxyFactory.create({
+      transport: Transport.RMQ,
+      options: {
+        urls: ['amqp://admin:admin@localhost:5672'],
+        queue: 'tasks_queue',
+      },
+    });
+  }
   async create(createProductDto: CreateProductDto): Promise<Product> {
     const product = this.productRepository.create(createProductDto);
-    return await this.productRepository.save(product);
+    const savedProduct = await this.productRepository.save(product);
+    // ส่ง event ไป RabbitMQ
+    this.client.emit('product.created', savedProduct);
+    return savedProduct;
   }
 
   async findAll(): Promise<Product[]> {
